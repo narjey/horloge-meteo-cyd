@@ -1,24 +1,25 @@
 /*
   HorlogeMeteo — CYD ESP32-2432S028
   ---------------------------------------------------------------
-  Écran 1 : horloge 7 segments (style Digital-7), 60 s
+  Écran 1 : horloge 7 segments (style Digital-7), 40 s
   Écran 2 : météo locale (API publique Open-Meteo), 10 s
             position trouvée seule par l'adresse IP, aucun lieu à saisir
-
-  Un seul fichier : tout le réglage de l'écran est dans ce croquis.
+  Écran 3 : signature, logo « JN » et nom (image logo_jn.h), 10 s
+  Puis on recommence : 40 s / 10 s / 10 s / 40 s ...
 
   Bibliothèques à installer une fois (Outils > Gérer les bibliothèques) :
     - LovyanGFX    (lovyan03)
     - ArduinoJson  (Benoit Blanchon), version 7.x
   Carte : "ESP32 Dev Module" (paquet esp32 d'Espressif).
-  Aucun compte ni clé d'API n'est nécessaire.
+  Données : API publiques Open-Meteo, geojs.io et ipwho.is, sans compte ni clé.
+  Wi-Fi : identifiants dans secrets.h (modèle : secrets.exemple.h).
 */
 
 // =====================================================================
-//  À RENSEIGNER (ne publiez jamais ce fichier une fois rempli)
+//  À RENSEIGNER
 // =====================================================================
-const char* WIFI_SSID = "VOTRE_WIFI";
-const char* WIFI_PASS = "VOTRE_MOT_DE_PASSE";
+#include "secrets.h"                       // WIFI_SSID et WIFI_PASS
+#include "logo_jn.h"                       // logo « JN » et nom, en image
 
 // =====================================================================
 //  LOCALISATION AUTOMATIQUE
@@ -62,9 +63,9 @@ const char* URL_GEOLOC[] = {
 //  (déclarés avant toute fonction : Arduino IDE génère les prototypes
 //   des fonctions en tête de fichier et ces types y sont utilisés)
 // =====================================================================
-struct Pt { float x, y; };                                  // point d'un polygone
-enum Ecran { HORLOGE, METEO };                               // écran affiché
-enum Icone   { CLAIR, PEU_NUAGEUX, COUVERT, BROUILLARD, PLUIE, NEIGE, ORAGE };  // pictogramme météo
+struct Pt  { float x, y; };                                 // point d'un polygone
+enum Ecran { HORLOGE, METEO, SIGNATURE };                   // écran affiché
+enum Icone { CLAIR, PEU_NUAGEUX, COUVERT, BROUILLARD, PLUIE, NEIGE, ORAGE };  // pictogramme météo
 
 struct Meteo {
   bool  valide = false;      // au moins une réponse reçue
@@ -138,8 +139,9 @@ struct Meteo {
 // =====================================================================
 //  RÉGLAGES
 // =====================================================================
-const uint32_t DUREE_HORLOGE_MS   = 60000;   // écran horloge : 60 s
-const uint32_t DUREE_METEO_MS     = 10000;   // écran météo   : 10 s
+const uint32_t DUREE_HORLOGE_MS   = 40000;   // écran horloge   : 40 s
+const uint32_t DUREE_METEO_MS     = 10000;   // écran météo     : 10 s
+const uint32_t DUREE_SIGNATURE_MS = 10000;   // écran logo + nom : 10 s
 const uint32_t PERIODE_METEO_MS   = 600000;  // appel Open-Meteo : toutes les 10 min
 const uint32_t RELANCE_ECHEC_MS   = 15000;   // nouvel essai tant qu'aucune donnée n'est reçue
 const uint32_t RELANCE_GEOLOC_MS  = 300000;  // nouvel essai de localisation si une position est déjà connue
@@ -153,11 +155,17 @@ const bool     INVERSER_COULEURS  = false;   // true si les couleurs sortent en 
 const uint8_t  LUMINOSITE         = 255;     // rétroéclairage 0..255
 const bool     ZERO_INITIAL       = true;    // true : 09:05   false : " 9:05"
 
-// Couleurs (RGB565) : #b9d6f2 sur #061a40
-const uint16_t COUL_TEXTE = 0xBEBE;
-const uint16_t COUL_FOND  = 0x00C8;
+// Couleurs (RGB565) : texte #b9d6f2 sur fond violet nuit #15122e quadrillé (#23244a),
+// le fond du logo « nj », sur toutes les pages
+const uint16_t COUL_TEXTE  = 0xBEBE;
+const uint16_t COUL_FOND   = 0x1085;
+const uint16_t COUL_GRILLE = 0x2129;
+const int      PAS_GRILLE  = 16;           // pas du quadrillage, en pixels
 
-const int LARGEUR_ECRAN = 320;              // largeur en paysage
+const int LARGEUR_ECRAN = 320;               // largeur en paysage
+const int MARGE_G = 12, MARGE_D = 12;
+const lgfx::GFXfont* POLICE        = &fonts::FreeSerif18pt7b;
+const lgfx::GFXfont* POLICE_PETITE = &fonts::FreeSerif12pt7b;  // en-tête et bas de l'écran météo
 
 // =====================================================================
 //  GÉOMÉTRIE HORLOGE (maquette « variante 90 % », écran 320 x 240)
@@ -179,9 +187,6 @@ const uint8_t MASQUE_VIDE  = 0x00;
 // =====================================================================
 //  ÉCRAN MÉTÉO (pictogramme, température 7 segments, textes FreeSerif)
 // =====================================================================
-const int   MARGE_G = 12, MARGE_D = 12;              // marges gauche et droite des textes
-const lgfx::GFXfont* POLICE        = &fonts::FreeSerif18pt7b;
-const lgfx::GFXfont* POLICE_PETITE = &fonts::FreeSerif12pt7b;  // en-tête et bas de l'écran
 const int   MT_CASES = 3;                            // signe, dizaines, unités
 const int   MT_W = 44, MT_H = 88, MT_Y = 48;
 const int   MT_X[MT_CASES] = {124, 176, 228};
@@ -191,6 +196,18 @@ const int   ICO_X = 65, ICO_Y = 92;                  // centre du pictogramme
 const int   BASE_ENTETE = 26, BASE_ETAT = 178, BASE_BAS = 224;  // lignes de base des textes
 
 // =====================================================================
+//  ÉCRAN SIGNATURE (logo « JN » et nom, image générée dans logo_jn.h)
+//  L'image d'origine est marine et bleu sur blanc ; sur le fond violet,
+//  le marine (initiales, nom) devient un bleu soutenu et le bleu (hexagone) est éclairci.
+// =====================================================================
+const uint8_t ENCRE[2][3] = {
+  {0x1d, 0x3a, 0x9e},                                // marine -> bleu foncé #1d3a9e (initiales, nom)
+  {0x6f, 0x9b, 0xff},                                // bleu   -> bleu clair #6f9bff (hexagone)
+};
+const uint8_t RVB_FOND[3]   = {0x15, 0x12, 0x2e};    // mêmes valeurs que COUL_FOND
+const uint8_t RVB_GRILLE[3] = {0x23, 0x24, 0x4a};    // et COUL_GRILLE
+
+// =====================================================================
 //  VARIABLES
 // =====================================================================
 LGFX        lcd;
@@ -198,6 +215,7 @@ LGFX_Sprite sprChiffre(&lcd);   // un chiffre de l'horloge
 
 Ecran    ecran      = HORLOGE;
 uint32_t debutEcran = 0;                       // instant où l'écran affiché est apparu
+
 uint8_t  masqueAffiche[NB_CHIFFRES] = {};      // segments actuellement dessinés
 uint32_t dernierEssaiWifi = 0;
 
@@ -209,7 +227,7 @@ Preferences memoire;                           // flash : dernière position et 
 float    latitude  = NAN, longitude = NAN;     // NAN = position inconnue
 char     ville[17] = "";                       // nom affiché (sans accents, 16 caractères max)
 int32_t  decalage  = 0;                        // décalage avec l'heure UTC, en secondes
-bool     lieuTrouve         = false;           // localisation réussie depuis le démarrage
+bool     lieuTrouve        = false;            // localisation réussie depuis le démarrage
 bool     premierEssaiGeoloc = false;
 uint32_t dernierEssaiGeoloc = 0;
 
@@ -287,8 +305,24 @@ void dessinerSegments(lgfx::LovyanGFX& g, int x, int y, float W, float H, float 
   }
 }
 
+// Fond commun : violet nuit et quadrillage, sur tout l'écran
+void dessinerFond() {
+  lcd.fillScreen(COUL_FOND);
+  for (int x = 0; x < lcd.width(); x += PAS_GRILLE)  lcd.drawFastVLine(x, 0, lcd.height(), COUL_GRILLE);
+  for (int y = 0; y < lcd.height(); y += PAS_GRILLE) lcd.drawFastHLine(0, y, lcd.width(), COUL_GRILLE);
+}
+
+// Même fond dans le sprite d'un chiffre posé en (x, y) : le quadrillage se raccorde
+void fondSprite(LGFX_Sprite& s, int x, int y) {
+  s.fillSprite(COUL_FOND);
+  for (int i = (PAS_GRILLE - x % PAS_GRILLE) % PAS_GRILLE; i < s.width(); i += PAS_GRILLE)
+    s.drawFastVLine(i, 0, s.height(), COUL_GRILLE);
+  for (int j = (PAS_GRILLE - y % PAS_GRILLE) % PAS_GRILLE; j < s.height(); j += PAS_GRILLE)
+    s.drawFastHLine(0, j, s.width(), COUL_GRILLE);
+}
+
 void dessinerChiffre(int x, int y, uint8_t masque) {
-  sprChiffre.fillSprite(COUL_FOND);
+  fondSprite(sprChiffre, x, y);
   dessinerSegments(sprChiffre, 0, 0, CH_W, CH_H, SEG_T, SEG_G, masque);
   sprChiffre.pushSprite(x, y);
 }
@@ -321,7 +355,7 @@ void majHorloge(bool forcer) {
 }
 
 void afficherHorloge() {
-  lcd.fillScreen(COUL_FOND);
+  dessinerFond();
   lcd.fillRect(DP_X, DP_Y1, DP_S, DP_S, COUL_TEXTE);
   lcd.fillRect(DP_X, DP_Y2, DP_S, DP_S, COUL_TEXTE);
   majHorloge(true);
@@ -469,7 +503,7 @@ int ecrireTemp(float v, int x, int y) {
 }
 
 void afficherMeteo() {
-  lcd.fillScreen(COUL_FOND);
+  dessinerFond();
   lcd.setTextColor(COUL_TEXTE);
 
   // En-tête : lieu à gauche, heure du relevé à droite
@@ -514,11 +548,37 @@ void afficherMeteo() {
 }
 
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+//  Écran 3 : signature (logo « JN » et nom)
+// ---------------------------------------------------------------------
+
+// Logo centré : chaque pixel mêle son encre au fond (violet ou quadrillage) selon son opacité
+void afficherSignature() {
+  dessinerFond();
+  const int ox = (LARGEUR_ECRAN - LOGO_W) / 2, oy = (lcd.height() - LOGO_H) / 2;
+  lcd.startWrite();
+  for (int y = 0; y < LOGO_H; y++) {
+    for (int x = 0; x < LOGO_W; x++) {
+      uint8_t d = pgm_read_byte(&LOGO_JN[y * LOGO_W + x]);
+      uint8_t a = d & 0x7F;
+      if (!a) continue;                               // transparent : fond déjà posé
+      int px = ox + x, py = oy + y;
+      const uint8_t* f = (px % PAS_GRILLE == 0 || py % PAS_GRILLE == 0) ? RVB_GRILLE : RVB_FOND;
+      const uint8_t* e = ENCRE[d >> 7];
+      uint8_t c[3];
+      for (int k = 0; k < 3; k++) c[k] = f[k] + ((int)e[k] - f[k]) * a / 127;
+      lcd.writePixel(px, py, lcd.color565(c[0], c[1], c[2]));
+    }
+  }
+  lcd.endWrite();
+}
+
+// ---------------------------------------------------------------------
 //  Requête HTTPS commune : corps de la réponse, ou chaîne vide si échec
 // ---------------------------------------------------------------------
 String requeteHttps(const char* nom, const String& url) {
   WiFiClientSecure client;
-  client.setInsecure();                   // pas de vérification du certificat (données publiques)
+  client.setInsecure();                   // pas de vérification du certificat (usage perso)
   client.setHandshakeTimeout(DELAI_TLS_S);  // 120 s par défaut : bloquerait l'écran
   HTTPClient http;
   http.setConnectTimeout(DELAI_CONNEXION_MS);
@@ -539,7 +599,7 @@ String requeteHttps(const char* nom, const String& url) {
 //  Localisation par l'adresse IP, et fuseau horaire
 // ---------------------------------------------------------------------
 
-// "Orléans" -> "Orleans" : la police n'a pas d'accents.
+// "Bézier" -> "Bezier" : la police n'a pas d'accents.
 // Les lettres latines accentuées (UTF-8 C3 80..BF) deviennent leur lettre de base,
 // les autres caractères non ASCII sont ignorés.
 void sansAccents(const char* src, char* dst, size_t n) {
@@ -637,7 +697,7 @@ bool recupererMeteo() {
   meteo.tmin  = jour["temperature_2m_min"][0] | NAN;
   meteo.tmax  = jour["temperature_2m_max"][0] | NAN;
   meteo.pluie = jour["precipitation_probability_max"][0] | -1;
-  const char* t = cur["time"] | "";       // "2026-01-01T18:00" -> "18:00"
+  const char* t = cur["time"] | "";       // "2026-12-21T18:00" -> "18:00"
   strlcpy(meteo.heure, strlen(t) >= 16 ? t + 11 : "--:--", sizeof meteo.heure);
   meteo.valide = true;
 
@@ -705,15 +765,17 @@ void actualiserMeteo() {
   if (recupererMeteo() && ecran == METEO) afficherMeteo();  // écran météo affiché : on le rafraîchit
 }
 
-// Alternance 60 s horloge / 10 s météo
+// Alternance 40 s horloge / 10 s météo / 10 s signature
 void alternerEcrans() {
   uint32_t maintenant = millis();            // relu : une requête peut durer plusieurs secondes
-  uint32_t duree = ecran == HORLOGE ? DUREE_HORLOGE_MS : DUREE_METEO_MS;
+  uint32_t duree = ecran == HORLOGE ? DUREE_HORLOGE_MS
+                 : ecran == METEO   ? DUREE_METEO_MS : DUREE_SIGNATURE_MS;
   if (maintenant - debutEcran < duree) return;
 
   debutEcran = maintenant;
-  if (ecran == HORLOGE) { ecran = METEO;   afficherMeteo(); }
-  else                  { ecran = HORLOGE; afficherHorloge(); }
+  if (ecran == HORLOGE)    { ecran = METEO;     afficherMeteo(); }
+  else if (ecran == METEO) { ecran = SIGNATURE; afficherSignature(); }
+  else                     { ecran = HORLOGE;   afficherHorloge(); }
 }
 
 void loop() {
