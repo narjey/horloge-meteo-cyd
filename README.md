@@ -10,8 +10,6 @@ Une horloge de bureau connectée pour l'écran ESP32-2432S028, le « Cheap Yello
 |---|---|
 | ![Écran horloge affichant 21:56](images/horloge.jpg) | ![Écran météo : 11 degrés, pluie faible](images/meteo.jpg) |
 
-Sur l'appareil, le nom de la ville s'affiche en haut à gauche de l'écran météo. Il est masqué sur la photo.
-
 | Écran | Contenu | Durée | Source |
 |---|---|---|---|
 | Horloge | Heure en style 7 segments | 60 s | NTP |
