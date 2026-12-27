@@ -1,0 +1,6 @@
+# Identifiants Wi-Fi : ne jamais publier
+secrets.h
+# Fichiers compilés
+build/
+*.bin
+*.elf
